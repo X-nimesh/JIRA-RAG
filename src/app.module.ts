@@ -12,6 +12,7 @@ import { LLMModule } from './modules/llm/llm.module';
 import { IngestionModule } from './modules/ingestion/ingestion.module';
 import { QueryModule } from './modules/query/query.module';
 import { ValidationModule } from './validation/validation.module';
+import { ChatModule } from './modules/chat/chat.module';
 
 @Module({
   imports: [
@@ -26,6 +27,7 @@ import { ValidationModule } from './validation/validation.module';
     LLMModule,
     IngestionModule,
     QueryModule,
+    ChatModule,
   ],
   controllers: [AppController],
   providers: [AppService],

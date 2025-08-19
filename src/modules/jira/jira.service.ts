@@ -80,18 +80,36 @@ export class JiraService {
 
   private extractTextFromADF(content: any[]): string {
     let text = '';
-    
-    for (const block of content) {
-      if (block.type === 'paragraph' && block.content) {
-        for (const item of block.content) {
-          if (item.type === 'text' && item.text) {
-            text += item.text;
+
+    function extract(node: any): string {
+      let result = '';
+      if (!node) return result;
+      if (Array.isArray(node)) {
+        for (const n of node) {
+          result += extract(n);
+        }
+        return result;
+      }
+      if (node.type === 'text' && node.text) {
+        result += node.text;
+        if (node.marks && Array.isArray(node.marks)) {
+          for (const mark of node.marks) {
+            if (mark.type === 'link' && mark.attrs && mark.attrs.href) {
+              result += ` (${mark.attrs.href})`;
+            }
           }
         }
-        text += '\n';
       }
+      if (node.content) {
+        result += extract(node.content);
+      }
+      if (node.type === 'paragraph' || node.type === 'listItem') {
+        result += '\n';
+      }
+      return result;
     }
-    
+
+    text = extract(content);
     return text.trim();
   }
 }

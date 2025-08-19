@@ -10,7 +10,9 @@ export class VectorDbService implements OnModuleInit {
   private readonly collectionName: string;
 
   constructor(private configService: ConfigService) {
-    this.collectionName = this.configService.get<string>('COLLECTION_NAME') || 'jira_confluence_chunks';
+    this.collectionName =
+      this.configService.get<string>('COLLECTION_NAME') ||
+      'jira_confluence_chunks';
   }
 
   async onModuleInit() {
@@ -19,7 +21,8 @@ export class VectorDbService implements OnModuleInit {
 
   private async initializeChromaClient() {
     try {
-      const chromaUrl = this.configService.get<string>('CHROMA_URL') || 'http://localhost:8000';
+      const chromaUrl =
+        this.configService.get<string>('CHROMA_URL') || 'http://localhost:8000';
       this.client = new ChromaClient({ path: chromaUrl });
 
       // Create a custom embedding function (placeholder since we generate embeddings externally)
@@ -36,7 +39,9 @@ export class VectorDbService implements OnModuleInit {
           name: this.collectionName,
           embeddingFunction,
         });
-        this.logger.log(`Connected to existing collection: ${this.collectionName}`);
+        this.logger.log(
+          `Connected to existing collection: ${this.collectionName}`,
+        );
       } catch (error) {
         this.collection = await this.client.createCollection({
           name: this.collectionName,
@@ -101,14 +106,23 @@ export class VectorDbService implements OnModuleInit {
         where: filter,
       });
 
-      const results: Array<{ content: string; metadata: any; distance: number }> = [];
-      
-      if (response.documents && response.documents[0] && response.distances && response.distances[0]) {
+      const results: Array<{
+        content: string;
+        metadata: any;
+        distance: number;
+      }> = [];
+
+      if (
+        response.documents &&
+        response.documents[0] &&
+        response.distances &&
+        response.distances[0]
+      ) {
         for (let i = 0; i < response.documents[0].length; i++) {
           const content = response.documents[0][i];
           const distance = response.distances[0][i];
           const metadata = response.metadatas?.[0]?.[i] || {};
-          
+
           if (content && distance !== null) {
             results.push({
               content,

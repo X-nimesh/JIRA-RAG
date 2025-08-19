@@ -5,7 +5,6 @@ import { ConfluenceService } from '../confluence/confluence.service';
 import { TextSplitterService } from '../text-splitter/text-splitter.service';
 import { EmbeddingService } from '../embeddings/embedding.service';
 import { VectorDbService } from '../vectordb/vectordb.service';
-import { cleanRegex } from 'zod/v4/core/util';
 
 @Injectable()
 export class IngestionService {
@@ -26,15 +25,19 @@ export class IngestionService {
     const startTime = Date.now();
 
     try {
-      const tickets = await this.jiraService.fetchUpdatedTickets(this.lastIngestionTime);
-      
+      const tickets = await this.jiraService.fetchUpdatedTickets(
+        this.lastIngestionTime,
+      );
+
       for (const ticket of tickets) {
         await this.processTicket(ticket);
       }
 
       this.lastIngestionTime = new Date();
       const processingTime = Date.now() - startTime;
-      this.logger.log(`Scheduled ingestion completed in ${processingTime}ms. Processed ${tickets.length} tickets.`);
+      this.logger.log(
+        `Scheduled ingestion completed in ${processingTime}ms. Processed ${tickets.length} tickets.`,
+      );
     } catch (error) {
       this.logger.error('Error in scheduled ingestion:', error.message);
     }
@@ -46,13 +49,12 @@ export class IngestionService {
 
     try {
       const tickets = await this.jiraService.fetchUpdatedTickets(new Date(0));
-      const ticket = tickets.find(t => t.ticketKey === ticketId);
-      
+      const ticket = tickets.find((t) => t.ticketKey === ticketId);
+
       if (!ticket) {
         throw new Error(`Ticket ${ticketId} not found`);
       }
 
-      console.log(ticket);
       const chunksCreated = await this.processTicket(ticket);
       const processingTime = Date.now() - startTime;
 
@@ -64,7 +66,11 @@ export class IngestionService {
         message: `Ticket ${ticketId} successfully ingested`,
       };
     } catch (error) {
-      this.logger.error(`Error in manual ingestion for ${ticketId}:`, error.message);
+      this.logger.error(
+        `Error in manual ingestion for ${ticketId}:`,
+        error.message,
+      );
+      console.log(error);
       throw new Error(`Failed to ingest ticket: ${error.message}`);
     }
   }
@@ -73,30 +79,62 @@ export class IngestionService {
     try {
       // Prepare ticket content
       const ticketContent = `Ticket: ${ticket.ticketKey}\nSummary: ${ticket.summary}\nDescription: ${ticket.description}`;
-      
-      // Search for related Confluence pages
-      const confluencePages = await this.confluenceService.searchPages(ticket.summary);
-      console.log(confluencePages);
-      let confluenceContent = '';
-      
-      for (const page of confluencePages.slice(0, 3)) { // Limit to 3 pages
-        try {
-          const pageContent = await this.confluenceService.fetchPageContent(page.id);
-          confluenceContent += `\n\nConfluence Page: ${page.title}\n${pageContent}`;
-        } catch (error) {
-          this.logger.warn(`Failed to fetch Confluence page ${page.id}: ${error.message}`);
+
+      // Only fetch Confluence content for links found in the description
+      const confluenceContent = '';
+
+      // NEW: Extract links from description and fetch their content if they point to Confluence or docs
+      let linkedDocsContent = '';
+      if (ticket.description) {
+        // Regex for URLs
+        const urlRegex = /(https?:\/\/[^\s]+)/g;
+        const links = ticket.description.match(urlRegex) || [];
+        console.log({ links });
+        for (const link of links) {
+          // Check if link is a Confluence page (atlassian.net/wiki)
+          if (link.includes('atlassian.net/wiki')) {
+            try {
+              // Try to extract the page title from the URL path
+              // Example: .../pages/131219/Entity+Master+and+Multi-Region+Architecture
+              const match = link.match(/\/pages\/\d+\/([^\/?#]+)/);
+              if (match && match[1]) {
+                // Decode the page title from the URL
+                const pageTitle = decodeURIComponent(
+                  match[1].replace(/\+/g, ' '),
+                );
+                // Search Confluence by page title
+                const pages =
+                  await this.confluenceService.searchPages(pageTitle);
+                if (pages && pages.length > 0) {
+                  const pageContent =
+                    await this.confluenceService.fetchPageContent(pages[0].id);
+                  linkedDocsContent += `\n\nLinked Confluence Page (from description): ${link}\n${pageContent}`;
+                } else {
+                  linkedDocsContent += `\n\nLinked Confluence Page (from description): ${link}\n[No matching Confluence page found for title: ${pageTitle}]`;
+                }
+              } else {
+                linkedDocsContent += `\n\nLinked Confluence Page (from description): ${link}\n[Could not extract page title from URL]`;
+              }
+            } catch (error) {
+              this.logger.warn(
+                `Failed to fetch linked Confluence page from ${link}: ${error.message}`,
+              );
+            }
+          } else if (
+            link.match(/docs|wiki|notion|google.com\/docs|dropbox.com\/s/)
+          ) {
+            // Placeholder for other doc types
+            linkedDocsContent += `\n\nLinked Document: ${link}\n[Fetching for this doc type not implemented]`;
+          }
         }
       }
-
+      console.log({ linkedDocsContent });
       // Combine content
-      const fullContent = ticketContent + confluenceContent;
-      
+      const fullContent = ticketContent + confluenceContent + linkedDocsContent;
       // Split into chunks
       const chunks = await this.textSplitterService.splitText(fullContent);
-      
       // Generate embeddings
       const embeddings = await this.embeddingService.generateEmbeddings(chunks);
-      
       // Prepare documents for vector store
       const ids: string[] = [];
       const contents: string[] = [];
@@ -117,12 +155,22 @@ export class IngestionService {
       });
 
       // Store in vector database
-      await this.vectorDbService.upsertDocuments(ids, contents, embeddings, metadatas);
-      
-      this.logger.log(`Processed ticket ${ticket.ticketKey}: ${chunks.length} chunks created`);
+      await this.vectorDbService.upsertDocuments(
+        ids,
+        contents,
+        embeddings,
+        metadatas,
+      );
+
+      this.logger.log(
+        `Processed ticket ${ticket.ticketKey}: ${chunks.length} chunks created`,
+      );
       return chunks.length;
     } catch (error) {
-      this.logger.error(`Error processing ticket ${ticket.ticketKey}:`, error.message);
+      this.logger.error(
+        `Error processing ticket ${ticket.ticketKey}:`,
+        error.message,
+      );
       throw new Error(`Failed to process ticket: ${error.message}`);
     }
   }
@@ -130,7 +178,7 @@ export class IngestionService {
   async getIngestionStats() {
     try {
       const collectionInfo = await this.vectorDbService.getCollectionInfo();
-      
+
       return {
         totalDocuments: collectionInfo.count,
         uniqueTickets: collectionInfo.count, // Simplified - could be enhanced
